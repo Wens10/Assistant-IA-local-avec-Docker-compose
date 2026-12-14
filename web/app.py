@@ -22,12 +22,29 @@ if prompt := st.chat_input("Posez votre question"):
     st.chat_message("user").write(prompt)
     # Le prompt système est ajouté au moment de l'appel, pas stocké dans l'historique
     messages = [{"role": "system", "content": SYSTEM_PROMPT}] + st.session_state.msgs
+    answer, erreur = None, None
     with st.spinner("Réflexion..."):
-        r = requests.post(
-            f"{OLLAMA}/api/chat",
-            json={"model": MODEL, "messages": messages, "stream": False},
-            timeout=300,
-        )
-        answer = r.json()["message"]["content"]
-    st.session_state.msgs.append({"role": "assistant", "content": answer})
-    st.chat_message("assistant").write(answer)
+        try:
+            r = requests.post(
+                f"{OLLAMA}/api/chat",
+                json={"model": MODEL, "messages": messages, "stream": False},
+                timeout=300,
+            )
+            data = r.json()
+            if "error" in data:
+                erreur = (
+                    f"Ollama a répondu : {data['error']}. "
+                    f"Lancez : docker compose exec ollama ollama pull {MODEL}"
+                )
+            else:
+                answer = data["message"]["content"]
+        except requests.exceptions.ConnectionError:
+            erreur = "Le serveur Ollama est injoignable. Lancez : docker compose start ollama"
+        except requests.exceptions.Timeout:
+            erreur = "Ollama met trop de temps à répondre. Réessayez dans un instant."
+    if erreur:
+        st.session_state.msgs.pop()  # on retire la question restée sans réponse
+        st.chat_message("assistant").error(erreur)
+    else:
+        st.session_state.msgs.append({"role": "assistant", "content": answer})
+        st.chat_message("assistant").write(answer)
